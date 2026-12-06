@@ -25,7 +25,7 @@ struct Layout {
 
 impl App {
     fn layout(&self) -> Layout {
-        let (w, h) = (self.cv.w, self.cv.h);
+        let (w, h) = (self.cv.tile.w, self.cv.tile.h);
         let pad = self.m.pad;
         let px = self.logo_px();
         let hh = 7 * px + 2 * pad + px;
@@ -49,8 +49,8 @@ impl App {
         self.hits.clear();
         let p = self.p;
         let l = self.layout();
-        let (w, h) = (self.cv.w, self.cv.h);
-        self.cv.reset_clip();
+        let (w, h) = (self.cv.tile.w, self.cv.tile.h);
+        self.cv.unclip();
         self.cv.fill(Rect::new(0, 0, w, h), p.background);
         self.draw_header(l.header);
         self.draw_tabs(l.tabs);
@@ -65,7 +65,7 @@ impl App {
                 Tab::Backup => self.draw_backup(l.body),
             }
         }
-        self.cv.reset_clip();
+        self.cv.unclip();
         self.draw_footer(l.footer);
         if self.drop_hover {
             self.draw_drop(l.body);
@@ -258,7 +258,7 @@ impl App {
     fn paragraph(&mut self, area: Rect, mut y: i32, text: &str, color: u32) -> i32 {
         let small = self.m.small;
         let max = (area.w - 6 * self.m.pad).min((560.0 * self.m.s) as i32);
-        for line in self.text.wrap(text, small, max, 8) {
+        for line in wrap(&mut self.text, text, small, max, 8) {
             let w = self.text.width(&line, small);
             self.text.draw(
                 &mut self.cv,
@@ -288,7 +288,8 @@ impl App {
             p.surface
         };
         self.cv.fill(r, ground);
-        self.cv.frame(r, if strong { p.mark() } else { p.border });
+        self.cv
+            .frame(r, if strong { p.mark() } else { p.border }, 1);
         // A pixel notch at the corners, like old dialog buttons.
         let u = (self.m.s).max(1.0) as i32;
         for (cx, cy) in [
@@ -547,7 +548,7 @@ impl App {
                 self.cv.fill(r, blend(p.background, p.surface, 0.5));
             }
             if let Some(img) = self.icons.get(&n.name, n.folder, isz) {
-                self.cv.image(pad * 2, y + (row_h - img.h) / 2, &img, 255);
+                icons::draw_image(&mut self.cv, pad * 2, y + (row_h - img.h) / 2, &img, 255);
             }
             let tx = 3 * pad + isz;
             let name = self.text.ellipsize(&n.name, font, name_w);
@@ -583,7 +584,7 @@ impl App {
             if n.link {
                 let lx = list.w - link_w;
                 let lr = Rect::new(lx, ty - 1, link_w - pad, small.height + 2);
-                self.cv.frame(lr, p.mark());
+                self.cv.frame(lr, p.mark(), 1);
                 self.text
                     .draw(&mut self.cv, lx + pad / 2, ty, "LINK", small, p.mark());
             }
@@ -643,7 +644,7 @@ impl App {
             }
             let tagw = self.text.width("BUSY", small) + pad;
             let tr = Rect::new(pad, y + pad / 2, tagw, small.height + 2);
-            self.cv.frame(tr, col);
+            self.cv.frame(tr, col, 1);
             self.text.draw(
                 &mut self.cv,
                 pad + pad / 2,
@@ -738,7 +739,7 @@ impl App {
             }
             let isz = 16 * ((self.m.s).round() as i32).max(1);
             if let Some(img) = self.icons.get("", true, isz) {
-                self.cv.image(2 * pad, y + (row_h - img.h) / 2, &img, 255);
+                icons::draw_image(&mut self.cv, 2 * pad, y + (row_h - img.h) / 2, &img, 255);
             }
             let name = tilde(f);
             self.text.draw(
@@ -857,7 +858,7 @@ impl App {
                     self.text.width(k, small) + pad,
                     small.height + 2,
                 );
-                self.cv.frame(kr, p.border);
+                self.cv.frame(kr, p.border, 1);
                 self.text
                     .draw(&mut self.cv, vx + pad / 2, y + pad / 2, k, small, p.mark());
                 vx += kr.w + pad;
@@ -890,7 +891,7 @@ impl App {
         }
         y += small.height + 3 * pad;
         let note = "Nothing is ever removed in the Drive: deleted files stay there, changed files keep their old versions. Restore from the Drive tab (This computer, then D).";
-        for line in self.text.wrap(note, small, area.w - 4 * pad, 3) {
+        for line in wrap(&mut self.text, note, small, area.w - 4 * pad, 3) {
             if y + small.height > area.y + area.h {
                 break;
             }
@@ -939,8 +940,12 @@ impl App {
         let p = self.p;
         let inner = area.inset(self.m.pad);
         self.cv.tint(inner, p.mark(), 30);
-        self.cv
-            .dashed(inner, p.mark(), (4.0 * self.m.s).max(3.0) as i32);
+        dashed(
+            &mut self.cv,
+            inner,
+            p.mark(),
+            (4.0 * self.m.s).max(3.0) as i32,
+        );
         let word = if self.tab == Tab::Backup {
             "BACK UP"
         } else {
@@ -963,8 +968,8 @@ impl App {
             blend(p.background, 0x000000, 0.5),
         );
         self.cv.fill(r, p.surface);
-        self.cv.frame(r, p.mark());
-        self.cv.frame(r.inset(u), p.border);
+        self.cv.frame(r, p.mark(), 1);
+        self.cv.frame(r.inset(u), p.border, 1);
         r
     }
 
@@ -974,9 +979,13 @@ impl App {
         };
         let p = self.p;
         let (pad, small) = (self.m.pad, self.m.small);
-        let lines = self
-            .text
-            .wrap(&text, small, (500.0 * self.m.s) as i32 - 6 * pad, 6);
+        let lines = wrap(
+            &mut self.text,
+            &text,
+            small,
+            (500.0 * self.m.s) as i32 - 6 * pad,
+            6,
+        );
         let r = self.dialog(area, lines.len());
         let mut y = r.y + 2 * pad;
         for l in &lines {
@@ -1011,7 +1020,7 @@ impl App {
             font.height + pad,
         );
         self.cv.fill(fr, p.background);
-        self.cv.frame(fr, p.border);
+        self.cv.frame(fr, p.border, 1);
         let shown_s = self.text.ellipsize(&s, font, fr.w - 2 * pad);
         let tw = self.text.draw(
             &mut self.cv,
@@ -1147,7 +1156,7 @@ impl App {
         let (pad, small) = (self.m.pad, self.m.small);
         let mut cv = Canvas::new(w, h);
         cv.fill(Rect::new(0, 0, w, h), p.surface);
-        cv.frame(Rect::new(0, 0, w, h), p.mark());
+        cv.frame(Rect::new(0, 0, w, h), p.mark(), 1);
         self.menu_hits.clear();
         let ih = small.height + pad;
         for (i, s) in items.iter().enumerate() {
@@ -1495,6 +1504,63 @@ impl App {
         self.take_files(vec![p]);
         self.tab = t;
     }
+}
+
+/// A dashed one-pixel frame, the dashes `dash` pixels long: the edge of
+/// the drop target, in the manner of old desktops.
+fn dashed(cv: &mut Canvas, r: Rect, color: u32, dash: i32) {
+    let dash = dash.max(1);
+    let mut x = r.x;
+    while x < r.x + r.w {
+        let w = dash.min(r.x + r.w - x);
+        cv.fill(Rect::new(x, r.y, w, 1), color);
+        cv.fill(Rect::new(x, r.y + r.h - 1, w, 1), color);
+        x += 2 * dash;
+    }
+    let mut y = r.y;
+    while y < r.y + r.h {
+        let h = dash.min(r.y + r.h - y);
+        cv.fill(Rect::new(r.x, y, 1, h), color);
+        cv.fill(Rect::new(r.x + r.w - 1, y, 1, h), color);
+        y += 2 * dash;
+    }
+}
+
+/// Split text over at most `lines` lines of `max` pixels, breaking after
+/// separators when possible and ending the last line with "…".
+fn wrap(text: &mut Text, s: &str, size: Size, max: i32, lines: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest: Vec<char> = s.chars().collect();
+    while !rest.is_empty() && out.len() < lines {
+        let last = out.len() + 1 == lines;
+        let line: String = rest.iter().collect();
+        if text.width(&line, size) <= max {
+            out.push(line);
+            break;
+        }
+        if last {
+            out.push(text.ellipsize(&line, size, max));
+            break;
+        }
+        let mut w = 0.0;
+        let mut cut = 0;
+        let mut soft = None;
+        for (i, c) in rest.iter().enumerate() {
+            let a = text.advance(*c, size);
+            if (w + a).ceil() as i32 > max {
+                break;
+            }
+            w += a;
+            cut = i + 1;
+            if matches!(c, ' ' | '-' | '_' | '.') {
+                soft = Some(i + 1);
+            }
+        }
+        let cut = soft.filter(|s| *s * 2 >= cut).unwrap_or(cut.max(1));
+        out.push(rest[..cut].iter().collect());
+        rest.drain(..cut);
+    }
+    out
 }
 
 /// The names in a Drive path: ["my-files", "NIRUX", "othala"], unescaped.

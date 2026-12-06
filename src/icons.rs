@@ -1,7 +1,7 @@
 //! Pictures: the pixel cloud of the tray and window icon, with a sign for
 //! the state, and the suite's retro file icons (NIRUICONS) for the Drive.
-use crate::canvas::{Canvas, Image, Rect};
 use crate::theme::{blend, Palette};
+use nirukit::canvas::{Canvas, Rect};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -119,13 +119,60 @@ pub fn window_icons(p: &Palette) -> Vec<(u32, u32, Vec<u32>)> {
                 p.background,
             );
             let argb = cv
-                .px
+                .pixels()
                 .iter()
                 .map(|v| if *v == ground { 0 } else { 0xff00_0000 | v })
                 .collect();
             (s, s, argb)
         })
         .collect()
+}
+
+/// Premultiplied RGBA image (as NIRUICONS renders it), row-major.
+pub struct Image {
+    pub w: i32,
+    pub h: i32,
+    pub data: Vec<u8>,
+}
+
+/// Draw a premultiplied RGBA image at (x, y), scaled by `alpha` (0..=255),
+/// clipped to the canvas.
+pub fn draw_image(cv: &mut Canvas, x: i32, y: i32, img: &Image, alpha: u32) {
+    let area = Rect::new(x, y, img.w, img.h).intersect(&cv.clip());
+    let t = cv.tile;
+    let px = cv.px();
+    for py in area.y..area.y + area.h {
+        let src_row = ((py - y) * img.w) as usize * 4;
+        let dst_row = ((py - t.y) * t.w) as usize;
+        for qx in area.x..area.x + area.w {
+            let s = src_row + (qx - x) as usize * 4;
+            let (r, g, b, a) = (
+                img.data[s] as u32,
+                img.data[s + 1] as u32,
+                img.data[s + 2] as u32,
+                img.data[s + 3] as u32,
+            );
+            let (r, g, b, a) = if alpha >= 255 {
+                (r, g, b, a)
+            } else {
+                (
+                    r * alpha / 255,
+                    g * alpha / 255,
+                    b * alpha / 255,
+                    a * alpha / 255,
+                )
+            };
+            if a == 0 {
+                continue;
+            }
+            let i = dst_row + (qx - t.x) as usize;
+            let d = px[i];
+            let inv = 255 - a;
+            let ch = |s: u32, d: u32| (s + (d * inv + 127) / 255).min(255);
+            px[i] =
+                (ch(r, (d >> 16) & 0xff) << 16) | (ch(g, (d >> 8) & 0xff) << 8) | ch(b, d & 0xff);
+        }
+    }
 }
 
 /// File icons by name, drawn once per size and theme.
@@ -195,6 +242,26 @@ pub fn kind_of(name: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn images_blend_premultiplied_and_clip() {
+        let mut cv = Canvas::new(3, 1);
+        cv.fill(Rect::new(0, 0, 3, 1), 0x000000);
+        // Opaque red, half-covered white (premultiplied), transparent.
+        let img = Image {
+            w: 3,
+            h: 1,
+            data: vec![255, 0, 0, 255, 128, 128, 128, 128, 9, 9, 9, 0],
+        };
+        draw_image(&mut cv, 0, 0, &img, 255);
+        assert_eq!(cv.get(0, 0), 0xff0000);
+        assert_eq!(cv.get(1, 0), 0x808080);
+        assert_eq!(cv.get(2, 0), 0x000000);
+        // Outside the canvas: nothing drawn, nothing panics.
+        draw_image(&mut cv, 2, 0, &img, 255);
+        draw_image(&mut cv, -5, -5, &img, 128);
+        assert_eq!(cv.get(2, 0), 0xff0000);
+    }
 
     #[test]
     fn every_sign_sits_inside_the_cloud() {

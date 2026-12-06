@@ -1,6 +1,6 @@
 [package]
 name = "niruprodrive"
-version = "0.1.6"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
@@ -9,10 +9,10 @@ repository = "https://github.com/nirucon/niruprodrive"
 
 [dependencies]
 x11rb = "0.13"
-ab_glyph = "0.2"
 toml = "0.8"
 serde_json = "1"
 libc = "0.2"
+nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.3.0" }
 niruicons = { git = "https://github.com/nirucon/niruicons", tag = "v0.1.1" }
 
 [profile.release]

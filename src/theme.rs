@@ -1,12 +1,15 @@
-//! NIRU suite colours.
+//! NIRU suite colours, as NIRUPRODRIVE paints with them.
 //!
-//! The same contract as the other NIRU components: the theme named in
-//! `~/.config/niruwm/config.toml`, a user theme file in
-//! `~/.config/niruwm/themes/NAME.toml` before the built-in palette, and the
-//! optional `[colors]` of `~/.config/niruwm/appearance.toml`. NIRUWM publishes
-//! the theme in effect as `_NIRUWM_THEME` on the root window; a change of that
-//! property reloads the palette live.
-use std::path::{Path, PathBuf};
+//! The theme itself comes from NIRUKIT (`nirukit::theme`): the theme
+//! NIRUWM publishes as `_NIRUWM_THEME` on the root window (else `theme` in
+//! `~/.config/niruwm/config.toml`), a user theme file and the `[colors]` of
+//! `~/.config/niruwm/appearance.toml`. Here its colours become the few this
+//! window uses, with NIRUPRODRIVE's own shades for the surface, the
+//! selection and the signal colours on a light ground.
+use nirukit::theme as kit;
+use std::path::Path;
+
+pub use nirukit::theme::{config_home, home};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -20,12 +23,6 @@ pub struct Palette {
     pub warning: u32,
     pub error: u32,
     pub success: u32,
-}
-
-impl Default for Palette {
-    fn default() -> Self {
-        builtin("niru-noir").unwrap()
-    }
 }
 
 impl Palette {
@@ -43,8 +40,57 @@ impl Palette {
             self.accent
         }
     }
+
+    /// The window's colours from a NIRUKIT palette.
+    pub fn from_kit(k: &kit::Palette) -> Self {
+        let (background, foreground, accent) = (k.background, k.foreground, k.accent);
+        let mut p = Palette {
+            background,
+            surface: blend(background, foreground, 0.05),
+            foreground,
+            muted: k.muted,
+            border: k.border,
+            accent,
+            selected: blend(background, accent, 0.28),
+            warning: k.warning,
+            error: k.error,
+            success: k.success,
+        };
+        // NIRUKIT's own signal colours (dark or light) give way to the
+        // ones this window was made with; a colour the user chose stays.
+        let light = p.is_light();
+        let pick = |c: u32, kit_dark: u32, kit_light: u32, dark: u32, light_c: u32| {
+            if c == kit_dark || c == kit_light {
+                if light {
+                    light_c
+                } else {
+                    dark
+                }
+            } else {
+                c
+            }
+        };
+        p.warning = pick(p.warning, 0xd7b36a, 0x8c5c1a, 0xd7b36a, 0x9a6a00);
+        p.error = pick(p.error, 0xd77a7a, 0x9b3737, 0xd77a7a, 0xa02020);
+        p.success = pick(p.success, 0x8fbf7f, 0x2f6f41, 0x8fbf7f, 0x3a7a2a);
+        p
+    }
 }
 
+/// The palette and the theme's name, `root` being the theme NIRUWM
+/// publishes on the root window (if any).
+pub fn load(base: &Path, root: Option<&str>) -> (Palette, String) {
+    let t = kit::load_from(base, root);
+    (Palette::from_kit(&t.palette), t.name)
+}
+
+/// NIRUWM's font size (`font_size` in its configuration).
+pub fn configured_font_size(base: &Path) -> Option<f32> {
+    kit::configured_font_size(base)
+}
+
+/// `a` moved `amount` of the way to `b` (NIRUPRODRIVE's rounding, which
+/// its look was made with).
 pub fn blend(a: u32, b: u32, amount: f32) -> u32 {
     let mix = |x: u32, y: u32| {
         let x = (x & 0xff) as f32;
@@ -55,169 +101,65 @@ pub fn blend(a: u32, b: u32, amount: f32) -> u32 {
 }
 
 fn luminance(c: u32) -> f32 {
-    let r = ((c >> 16) & 0xff) as f32 / 255.0;
-    let g = ((c >> 8) & 0xff) as f32 / 255.0;
-    let b = (c & 0xff) as f32 / 255.0;
-    0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-fn builtin(name: &str) -> Option<Palette> {
-    let (background, foreground, muted, border, accent) = match name {
-        "niru-noir" => (0x0f0f10, 0xe5e5e5, 0xa8a8a8, 0x2a2a2d, 0x5a5a60),
-        "niru-nord" => (0x2e3440, 0xeceff4, 0x9aa5b1, 0x3b4252, 0x88c0d0),
-        "niru-satie" => (0x141414, 0xdedad4, 0x8f8b86, 0x2a2724, 0xb08d7d),
-        "niru-carl-larsson" => (0xf3ece0, 0x3b3228, 0x7d6f5f, 0xd8cdbb, 0xa63d2f),
-        "niru-forest-vigil" => (0x0b100c, 0xd8ded2, 0x96a292, 0x2b362c, 0x8aa87e),
-        "niru-blood-of-urdr" => (0x120808, 0xe8d6cf, 0xb09a92, 0x3a1d1b, 0xc96050),
-        "niru-root-and-stone" => (0x17100b, 0xeadfd2, 0xb5a08c, 0x3a2a1e, 0xc19768),
-        "niru-blue-horizon" => (0x0b1821, 0xdce6eb, 0x93a6b2, 0x243846, 0x86aec8),
-        "niru-the-norns" => (0x111110, 0xece9e4, 0xa6a19b, 0x3b3936, 0xc9c2b9),
-        "niru-winter-nights" => (0x1f232b, 0xead9c3, 0xb9aa9a, 0x4e5157, 0xd8c4aa),
-        _ => return None,
-    };
-    Some(Palette {
-        background,
-        surface: blend(background, foreground, 0.05),
-        foreground,
-        muted,
-        border,
-        accent,
-        selected: blend(background, accent, 0.28),
-        warning: 0xd7b36a,
-        error: 0xd77a7a,
-        success: 0x8fbf7f,
-    })
-}
-
-pub fn config_home() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home().join(".config"))
-}
-
-pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
-}
-
-fn parse_hex(s: &str) -> Option<u32> {
-    let s = s.trim().trim_start_matches('#');
-    (s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| u32::from_str_radix(s, 16).ok())
-        .flatten()
-}
-
-fn read_toml(path: &Path) -> Option<toml::Value> {
-    std::fs::read_to_string(path)
-        .ok()?
-        .parse::<toml::Value>()
-        .ok()
-}
-
-/// The theme name from the WM (`_NIRUWM_THEME`) or the configuration file.
-pub fn configured_theme(base: &Path) -> String {
-    read_toml(&base.join("niruwm/config.toml"))
-        .and_then(|v| v.get("theme")?.as_str().map(str::to_string))
-        .unwrap_or_else(|| "niru-noir".to_string())
-}
-
-/// The font size of the suite (`font_size` in the NIRUWM configuration).
-pub fn configured_font_size(base: &Path) -> Option<f32> {
-    let v = read_toml(&base.join("niruwm/config.toml"))?;
-    let size = v.get("font_size")?;
-    size.as_float()
-        .or_else(|| size.as_integer().map(|i| i as f32 as f64))
-        .map(|f| f as f32)
-        .filter(|f| (8.0..=40.0).contains(f))
-}
-
-pub fn configured_font_path(base: &Path) -> Option<String> {
-    let v = read_toml(&base.join("niruwm/config.toml"))?;
-    let p = v.get("font_path")?.as_str()?;
-    let p = p
-        .strip_prefix("~/")
-        .map_or_else(|| PathBuf::from(p), |rest| home().join(rest));
-    p.is_file().then(|| p.to_string_lossy().into_owned())
-}
-
-pub fn load(base: &Path, name: &str) -> Palette {
-    let mut p = builtin(name).unwrap_or_default();
-    let mut apply = |table: &toml::Value| {
-        let get = |key: &str, old: u32| {
-            table
-                .get(key)
-                .and_then(|v| v.as_str())
-                .and_then(parse_hex)
-                .unwrap_or(old)
-        };
-        p.background = get("background", p.background);
-        p.surface = get("surface", p.surface);
-        p.foreground = get("foreground", p.foreground);
-        p.muted = get("muted", p.muted);
-        p.border = get("border", p.border);
-        p.accent = get("accent", get("focus", p.accent));
-        p.selected = get("selected", p.selected);
-        p.warning = get("warning", p.warning);
-        p.error = get("error", p.error);
-        p.success = get("success", p.success);
-    };
-    let theme_file = base.join("niruwm/themes").join(format!("{name}.toml"));
-    if let Some(theme) = read_toml(&theme_file) {
-        apply(theme.get("colors").unwrap_or(&theme));
-    } else if let Some(appearance) = read_toml(&base.join("niruwm/appearance.toml")) {
-        if appearance.get("schema").and_then(|v| v.as_integer()) == Some(1) {
-            if let Some(colors) = appearance.get("colors") {
-                apply(colors);
-            }
-        }
-    }
-    if p.is_light() {
-        // The built-in signal colours are made for a dark ground.
-        if p.warning == 0xd7b36a {
-            p.warning = 0x9a6a00;
-        }
-        if p.error == 0xd77a7a {
-            p.error = 0xa02020;
-        }
-        if p.success == 0x8fbf7f {
-            p.success = 0x3a7a2a;
-        }
-    }
-    p
+    kit::luminance(c)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn dir(tag: &str) -> std::path::PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("niruprodrive-theme-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("niruwm/themes")).unwrap();
+        d
+    }
+
     #[test]
-    fn every_builtin_theme_loads_and_carl_larsson_is_light() {
-        for name in [
-            "niru-noir",
-            "niru-nord",
-            "niru-forest-vigil",
-            "niru-winter-nights",
-        ] {
-            assert!(builtin(name).is_some(), "{name}");
-        }
-        assert!(builtin("niru-carl-larsson").unwrap().is_light());
-        assert!(!builtin("niru-noir").unwrap().is_light());
+    fn builtin_themes_keep_their_colours() {
+        let d = dir("builtin");
+        // Nord: what NIRUPRODRIVE 0.1 painted with.
+        let (p, name) = load(&d, Some("niru-nord"));
+        assert_eq!(name, "niru-nord");
+        assert_eq!(p.background, 0x2e3440);
+        assert_eq!(p.surface, blend(0x2e3440, 0xeceff4, 0.05));
+        assert_eq!(p.selected, blend(0x2e3440, 0x88c0d0, 0.28));
+        assert_eq!(
+            (p.warning, p.error, p.success),
+            (0xd7b36a, 0xd77a7a, 0x8fbf7f)
+        );
+        assert!(!p.is_light());
+        let (p, _) = load(&d, Some("niru-carl-larsson"));
+        assert!(p.is_light());
+        assert_eq!(
+            (p.warning, p.error, p.success),
+            (0x9a6a00, 0xa02020, 0x3a7a2a)
+        );
+        // No theme anywhere: Noir.
+        let (p, name) = load(&d, None);
+        assert_eq!(name, "niru-noir");
+        assert_eq!(p.background, 0x0f0f10);
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
     fn a_user_theme_file_wins_over_the_builtin_palette() {
-        let dir = std::env::temp_dir().join(format!("niruprodrive-theme-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("niruwm/themes")).unwrap();
+        let d = dir("user");
         std::fs::write(
-            dir.join("niruwm/themes/mine.toml"),
+            d.join("niruwm/themes/mine.toml"),
             "[colors]\nbackground = \"101010\"\naccent = \"#ff8800\"\n",
         )
         .unwrap();
-        let p = load(&dir, "mine");
+        std::fs::write(
+            d.join("niruwm/config.toml"),
+            "theme = \"mine\"\nfont_size = 15\n",
+        )
+        .unwrap();
+        let (p, _) = load(&d, None);
         assert_eq!(p.background, 0x101010);
         assert_eq!(p.accent, 0xff8800);
-        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(configured_font_size(&d), Some(15.0));
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

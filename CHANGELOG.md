@@ -1,3 +1,19 @@
+# niruprodrive 0.2.0
+
+- Built on NIRUKIT (the shared toolkit of the NIRUX GUI apps) for the
+  canvas, the text and the theme: one fix there reaches this window too.
+  Its own copies are gone; the tray icon, the menus, dropped files and the
+  socket are as before.
+- Same look: the 27 golden images (every tab, sign-in, the Drive, a row's
+  menu, the unlink question, the add-a-folder field, in three themes) are
+  identical pixel for pixel.
+- Faster first frame (about 29 ms instead of 46 ms in a test X server):
+  the font file is mapped instead of read, and the answer of `fc-match` is
+  kept in `~/.cache/niruprodrive`. Private memory is about 250 kB smaller;
+  the resident size counts the mapped font pages (about 5.4 MB, was 5.0).
+- A user theme follows the suite's rules: the `[colors]` of
+  `~/.config/niruwm/appearance.toml` apply on top of a theme file too.
+
 # niruprodrive 0.1.6
 
 - A tray click or a key is never left waiting. Events that arrived while

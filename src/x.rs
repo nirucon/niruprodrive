@@ -1,6 +1,6 @@
 //! X11: the window, the icon in the bar's tray (XEmbed), the pop-up menu,
 //! the clipboard for links, and files dropped on the window (XDND).
-use crate::canvas::Canvas;
+use nirukit::canvas::Canvas;
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event;
@@ -429,16 +429,17 @@ impl X {
     pub fn present(&self, w: Window, cv: &Canvas) {
         let bytes = cv.as_bytes();
         let max = self.c.maximum_request_bytes().saturating_sub(64).max(4096);
-        let row_bytes = cv.w as usize * 4;
+        let (cw, ch) = (cv.tile.w, cv.tile.h);
+        let row_bytes = cw as usize * 4;
         let rows = (max / row_bytes.max(1)).max(1);
         let mut y = 0usize;
-        while y < cv.h as usize {
-            let n = rows.min(cv.h as usize - y);
+        while y < ch as usize {
+            let n = rows.min(ch as usize - y);
             let _ = self.c.put_image(
                 ImageFormat::Z_PIXMAP,
                 w,
                 self.gc,
-                cv.w as u16,
+                cw as u16,
                 n as u16,
                 0,
                 y as i16,

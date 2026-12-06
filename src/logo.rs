@@ -1,7 +1,7 @@
 //! Chunky 5x7 pixel letters with a one-pixel drop shadow, the way the rest
 //! of the suite does retro: the name in the window's header and the words
 //! of the empty and signed-out screens.
-use crate::canvas::{Canvas, Rect};
+use nirukit::canvas::{Canvas, Rect};
 
 /// 5x7 glyphs, one row per byte, bit 4 = leftmost column.
 fn glyph(c: char) -> [u8; 7] {

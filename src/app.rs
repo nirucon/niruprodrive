@@ -2,15 +2,15 @@
 //! socket NIRUFM and the command line talk to. One thread draws and listens;
 //! the CLI runs on the worker thread.
 use crate::backup;
-use crate::canvas::{Canvas, Rect};
 use crate::cli::{self, Node, Runner, Same};
 use crate::config::{self, tilde, Config};
 use crate::icons::{self, Icons, Sign};
 use crate::logo;
-use crate::text::{Size, Text};
 use crate::theme::{self, blend, Palette};
 use crate::worker::{self, human, plural, Ev, Job, Shared};
 use crate::x::{self, X};
+use nirukit::canvas::{Canvas, Rect};
+use nirukit::text::{Size, Text};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -236,11 +236,10 @@ impl App {
     pub fn new(listener: UnixListener, show: bool) -> Result<Self, String> {
         let mut x = X::open().map_err(|e| format!("no X display: {e}"))?;
         let base = theme::config_home();
-        let theme_name = x
-            .root_theme()
-            .unwrap_or_else(|| theme::configured_theme(&base));
-        let p = theme::load(&base, &theme_name);
-        let text = Text::new(theme::configured_font_path(&base).as_deref())?;
+        let t = nirukit::theme::load_from(&base, x.root_theme().as_deref());
+        let p = Palette::from_kit(&t.palette);
+        let theme_name = t.name;
+        let text = Text::new(t.font_path.as_deref())?;
         let s = scale_of(&base);
         let font = text.size(13.0 * s);
         let small = text.size(11.0 * s);
@@ -469,8 +468,8 @@ impl App {
             Event::Expose(e) if e.window == self.x.menu => self.draw_menu(),
             Event::Expose(e) if e.count == 0 => self.dirty = true,
             Event::ConfigureNotify(e) if e.window == self.x.win => {
-                if e.width as i32 != self.cv.w || e.height as i32 != self.cv.h {
-                    self.cv.resize(e.width as i32, e.height as i32);
+                if e.width as i32 != self.cv.tile.w || e.height as i32 != self.cv.tile.h {
+                    self.cv = Canvas::new(e.width as i32, e.height as i32);
                     self.dirty = true;
                 }
             }
@@ -568,12 +567,7 @@ impl App {
     }
 
     fn reload_theme(&mut self) {
-        let base = theme::config_home();
-        let name = self
-            .x
-            .root_theme()
-            .unwrap_or_else(|| theme::configured_theme(&base));
-        let p = theme::load(&base, &name);
+        let (p, name) = theme::load(&theme::config_home(), self.x.root_theme().as_deref());
         if p != self.p || name != self.theme {
             self.p = p;
             self.theme = name;

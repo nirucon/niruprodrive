@@ -3,13 +3,11 @@
 //! Proton's own Proton Drive CLI.
 mod app;
 mod backup;
-mod canvas;
 mod cli;
 mod config;
 mod guard;
 mod icons;
 mod logo;
-mod text;
 mod theme;
 mod worker;
 mod x;
@@ -114,6 +112,7 @@ fn ask_print(v: serde_json::Value) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    nirukit::app::init("niruprodrive");
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
