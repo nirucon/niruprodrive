@@ -12,7 +12,7 @@ x11rb = "0.13"
 toml = "0.8"
 serde_json = "1"
 libc = "0.2"
-nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.3.0" }
+nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.4.0" }
 niruicons = { git = "https://github.com/nirucon/niruicons", tag = "v0.1.1" }
 
 [profile.release]
