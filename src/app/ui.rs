@@ -1388,10 +1388,13 @@ impl App {
             Some(K::Hide) => return self.x.hide(),
             _ => {}
         }
+        // A question reads its keys as before the key table: `y`, `n`,
+        // Enter and Esc with any modifier (the table lists them for the
+        // help).
         if self.confirm.is_some() {
-            match act {
-                Some(K::Yes | K::Enter) => self.act(Act::Yes),
-                Some(K::No | K::Close) => self.act(Act::No),
+            match sym {
+                0x79 | 0x59 | ENTER | KP_ENTER => self.act(Act::Yes),
+                0x6e | 0x4e | ESC => self.act(Act::No),
                 _ => {}
             }
             return;

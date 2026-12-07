@@ -9,9 +9,11 @@ The suite's key standard and look from NIRUKIT 0.6.0 (`nirukit::keys`,
   overlay; the footer says `? keys`.
 - `Shift+Tab` goes to the tab before (it did nothing). `Ctrl+Q` quits and
   `Ctrl+W` closes the window from the folder field and from a question too.
-- All earlier keys keep working, as before with or without Shift (`Shift+C`
-  is still the link for 7 days). Alt with a letter no longer acts as the
-  letter (it never was a key of its own).
+- All earlier keys keep working with the same modifiers as before (as
+  hidden entries of the key table): with or without Shift (`Shift+C` is
+  still the link for 7 days), Alt with a key acts as the key, Ctrl+Q,
+  Ctrl+W and Ctrl+O also with Shift or Alt, and a question still takes
+  `y`, `n`, Enter and Esc with any modifier.
 - HiDPI: on top of the size it takes from NIRUWM's font size, the window
   follows the suite's scale (`NIRU_UI_SCALE`, `ui_scale` in
   `~/.config/niruwm/appearance.toml`, else `Xft.dpi`), read at start; at

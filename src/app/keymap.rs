@@ -52,66 +52,102 @@ pub fn table() -> Keymap<K> {
             close_window: Some(K::Hide),
             find: None,
         })
-        // Ctrl with Shift, and Shift with Esc, did the same before the
-        // key table.
-        .bind("~Shift+Esc", K::Close, "")
-        .bind("~Ctrl+Shift+Q", K::Quit, "")
-        .bind("~Ctrl+Shift+W", K::Hide, "")
-        .bind("Ctrl+O, ~Ctrl+Shift+O", K::SignOut, "Sign out")
-        .bind("1, ~2, ~3", K::Tab, "A tab: 1 Drive, 2 Transfers, 3 Backup")
-        .bind("Tab", K::NextTab, "The next tab")
-        .bind("Shift+Tab", K::PrevTab, "The tab before")
-        .bind("Up, ~Shift+Up, ~Alt+Up", K::Up, "Move up")
-        .bind("Down, ~Shift+Down, ~Alt+Down", K::Down, "Move down")
+        // Before the key table a key did the same with Shift or Alt held
+        // (and Ctrl+Q, Ctrl+W, Ctrl+O with Shift or Alt): those stay,
+        // hidden. The keys of a question are read as before (`y`, `n`,
+        // Enter and Esc with any modifier).
+        .bind(&also("~Esc", NC), K::Close, "")
+        .bind(&also("~Ctrl+Q", NC), K::Quit, "")
+        .bind(&also("~Ctrl+W", NC), K::Hide, "")
+        .bind(&also("Ctrl+O", NC), K::SignOut, "Sign out")
         .bind(
-            "Enter, ~KP_Enter, ~Shift+Enter, ~Shift+KP_Enter",
+            &also("1, ~2, ~3", ALT),
+            K::Tab,
+            "A tab: 1 Drive, 2 Transfers, 3 Backup",
+        )
+        .bind(&also("Tab", ALT), K::NextTab, "The next tab")
+        .bind("Shift+Tab", K::PrevTab, "The tab before")
+        .bind(&also("Up", NC), K::Up, "Move up")
+        .bind(&also("Down", NC), K::Down, "Move down")
+        .bind(
+            &also("Enter, ~KP_Enter", NC),
             K::Enter,
             "Open the folder or file; sign in",
         )
         .bind(
-            "F5, ~Shift+F5",
+            &also("F5", NC),
             K::Refresh,
             "Drive: list the folder again; Backup: read the settings file again",
         )
         .section("Drive")
-        .bind("PgUp, ~Shift+PgUp", K::PageUp, "Up a page")
-        .bind("PgDn, ~Shift+PgDn", K::PageDown, "Down a page")
-        .bind("Home, ~Shift+Home", K::Home, "To the first")
-        .bind("End, ~Shift+End", K::End, "To the last")
-        .bind("Backspace, ~Shift+Backspace", K::Parent, "Up one folder")
-        .bind("d, ~D", K::Download, "Download")
+        .bind(&also("PgUp", NC), K::PageUp, "Up a page")
+        .bind(&also("PgDn", NC), K::PageDown, "Down a page")
+        .bind(&also("Home", NC), K::Home, "To the first")
+        .bind(&also("End", NC), K::End, "To the last")
+        .bind(&also("Backspace", NC), K::Parent, "Up one folder")
+        .bind(&also("d, ~D", ALT), K::Download, "Download")
         .bind(
-            "c",
+            &also("c", ALT),
             K::Copy,
             "Copy a link (Transfers: of the upload; sign-in: the sign-in link)",
         )
-        .bind("C", K::LinkWeek, "Copy a link for 7 days")
-        .bind("x, ~X", K::Unlink, "Remove the link")
+        .bind(&also("C", ALT), K::LinkWeek, "Copy a link for 7 days")
+        .bind(&also("x, ~X", ALT), K::Unlink, "Remove the link")
         .section("Transfers and Backup")
         .bind(
-            "Delete, ~Shift+Delete",
+            &also("Delete", NC),
             K::Delete,
             "Transfers: clear the finished; Backup: stop backing up the folder",
         )
-        .bind("a, ~A", K::Add, "Backup: add a folder")
-        .bind("b, ~B", K::BackupNow, "Backup: back up now")
-        .bind("p, ~P", K::Pause, "Backup: pause or go on")
-        .bind("s, ~S", K::Schedule, "Backup: how often")
+        .bind(&also("a, ~A", ALT), K::Add, "Backup: add a folder")
+        .bind(&also("b, ~B", ALT), K::BackupNow, "Backup: back up now")
+        .bind(&also("p, ~P", ALT), K::Pause, "Backup: pause or go on")
+        .bind(&also("s, ~S", ALT), K::Schedule, "Backup: how often")
         .bind(
-            "o, ~O",
+            &also("o, ~O", ALT),
             K::O,
             "Backup: on battery or not; sign-in: open the sign-in link",
         )
-        .bind("e, ~E", K::EditConfig, "Backup: open the settings file")
-        .bind("r", K::Retry, "Sign-in: try again")
+        .bind(
+            &also("e, ~E", ALT),
+            K::EditConfig,
+            "Backup: open the settings file",
+        )
+        .bind(&also("r", ALT), K::Retry, "Sign-in: try again")
         .section("Questions")
         .bind("y, ~Y", K::Yes, "Yes (Enter too)")
         .bind("n, ~N", K::No, "No (Esc too)")
 }
 
+/// Shift, Alt or both.
+const NC: &[&str] = &["Shift", "Alt", "Alt+Shift"];
+const ALT: &[&str] = &["Alt"];
+
+/// `keys` and, hidden, each of them with each modifier set in `mods`: the
+/// modifiers that did not change a key before the key table. An upper-case
+/// letter is Shift and its key under Ctrl or Alt.
+fn also(keys: &str, mods: &[&str]) -> String {
+    let mut out = keys.to_string();
+    for k in keys.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+        let k = k.trim_start_matches('~');
+        let mut cs = k.chars();
+        let key = match (cs.next(), cs.next()) {
+            (Some(c), None) if c.is_ascii_uppercase() => {
+                format!("Shift+{}", c.to_ascii_lowercase())
+            }
+            _ => k.to_string(),
+        };
+        for m in mods {
+            out.push_str(&format!(", ~{m}+{key}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nirukit::shell::KeyEv;
 
     #[test]
     fn the_key_table_is_sound() {
@@ -121,5 +157,63 @@ mod tests {
         assert_eq!(t.keys_for(K::Hide), "Ctrl+W");
         assert_eq!(t.keys_for(K::Quit), "Ctrl+Q");
         assert_eq!(t.keys_for(K::Close), "Esc");
+    }
+
+    #[test]
+    fn the_keys_from_before_the_table_still_work() {
+        let t = table();
+        let ev = |sym: u32, ctrl, shift, alt, ch: Option<char>| KeyEv {
+            sym,
+            ctrl,
+            shift,
+            alt,
+            logo: false,
+            base: ch.map_or(sym, |c| c.to_ascii_lowercase() as u32),
+            ch,
+        };
+        assert_eq!(
+            t.lookup(&ev(0x71, true, false, true, Some('q'))),
+            Some(K::Quit)
+        );
+        assert_eq!(
+            t.lookup(&ev(0x57, true, true, true, Some('W'))),
+            Some(K::Hide)
+        );
+        assert_eq!(
+            t.lookup(&ev(0x6f, true, false, true, Some('o'))),
+            Some(K::SignOut)
+        );
+        assert_eq!(
+            t.lookup(&ev(0xff1b, false, false, true, None)),
+            Some(K::Close)
+        );
+        assert_eq!(
+            t.lookup(&ev(0x32, false, false, true, Some('2'))),
+            Some(K::Tab)
+        );
+        assert_eq!(
+            t.lookup(&ev(0x64, false, false, true, Some('d'))),
+            Some(K::Download)
+        );
+        assert_eq!(
+            t.lookup(&ev(0x43, false, true, true, Some('C'))),
+            Some(K::LinkWeek)
+        );
+        assert_eq!(
+            t.lookup(&ev(0x63, false, false, true, Some('c'))),
+            Some(K::Copy)
+        );
+        assert_eq!(
+            t.lookup(&ev(0xff0d, false, true, true, None)),
+            Some(K::Enter)
+        );
+        assert_eq!(
+            t.lookup(&ev(0xff55, false, false, true, None)),
+            Some(K::PageUp)
+        );
+        assert_eq!(
+            t.lookup(&ev(0xffff, false, true, false, None)),
+            Some(K::Delete)
+        );
     }
 }
