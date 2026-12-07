@@ -14,10 +14,12 @@ The suite's key standard and look from NIRUKIT 0.6.0 (`nirukit::keys`,
   still the link for 7 days), Alt with a key acts as the key, Ctrl+Q,
   Ctrl+W and Ctrl+O also with Shift or Alt, and a question still takes
   `y`, `n`, Enter and Esc with any modifier.
-- HiDPI: on top of the size it takes from NIRUWM's font size, the window
-  follows the suite's scale (`NIRU_UI_SCALE`, `ui_scale` in
-  `~/.config/niruwm/appearance.toml`, else `Xft.dpi`), read at start; at
-  scale 1 nothing changes.
+- HiDPI: one scale source. When the suite's scale is set (`NIRU_UI_SCALE`,
+  or `ui_scale` in `~/.config/niruwm/appearance.toml`) the window follows
+  it; otherwise it keeps the size it takes from NIRUWM's font size, as
+  before, so a window that looks right today does not grow (also not on a
+  host with `Xft.dpi` above 96). Read at start; the help overlay uses the
+  same scale.
 - A settings file that cannot be written reads "Could not save the
   settings: REASON".
 

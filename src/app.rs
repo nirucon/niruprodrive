@@ -245,6 +245,19 @@ fn scale_of(base: &Path) -> f32 {
         .clamp(0.8, 2.5)
 }
 
+/// Whether the suite's scale is set explicitly: `Some` when NIRU_UI_SCALE
+/// is set (the inner value is then unused) or `ui_scale` is in
+/// `appearance.toml`.
+fn suite_scale_set(base: &Path) -> Option<Option<nirukit::look::ScaleSetting>> {
+    if std::env::var("NIRU_UI_SCALE").is_ok_and(|v| v.trim().parse::<f32>().is_ok()) {
+        return Some(None);
+    }
+    std::fs::read_to_string(base.join("niruwm/appearance.toml"))
+        .ok()
+        .and_then(|t| nirukit::look::parse_setting(&t))
+        .map(Some)
+}
+
 impl App {
     pub fn new(listener: UnixListener, show: bool) -> Result<Self, String> {
         let mut x = X::open().map_err(|e| format!("no X display: {e}"))?;
@@ -253,9 +266,21 @@ impl App {
         let p = Palette::from_kit(&t.palette);
         let theme_name = t.name.clone();
         let text = Text::new(t.font_path.as_deref())?;
-        // HiDPI: the suite's scale (1 on a normal screen) on top of the
-        // scale NIRUPRODRIVE takes from NIRUWM's font size.
-        let s = scale_of(&base) * nirukit::look::detect_scale(&x.c, x.screen_no());
+        // HiDPI: one scale source. The suite's scale when it is set
+        // (NIRU_UI_SCALE or ui_scale in appearance.toml), else the scale
+        // NIRUPRODRIVE has always taken from NIRUWM's font size, so a
+        // window that looks right today keeps its size.
+        let s = suite_scale_set(&base)
+            .map(|set| {
+                nirukit::look::scale_from(
+                    std::env::var("NIRU_UI_SCALE").ok().as_deref(),
+                    set,
+                    None,
+                    || nirukit::look::physical_dpi(&x.c, x.screen_no()),
+                )
+            })
+            .unwrap_or_else(|| scale_of(&base));
+        nirukit::look::set_scale(s);
         let font = text.size(13.0 * s);
         let small = text.size(11.0 * s);
         let m = M {
