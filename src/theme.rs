@@ -77,11 +77,16 @@ impl Palette {
     }
 }
 
+/// The palette and the theme's name of a loaded NIRUKIT theme.
+pub fn split(t: &kit::Theme) -> (Palette, String) {
+    (Palette::from_kit(&t.palette), t.name.clone())
+}
+
 /// The palette and the theme's name, `root` being the theme NIRUWM
 /// publishes on the root window (if any).
+#[cfg(test)]
 pub fn load(base: &Path, root: Option<&str>) -> (Palette, String) {
-    let t = kit::load_from(base, root);
-    (Palette::from_kit(&t.palette), t.name)
+    split(&kit::load_from(base, root))
 }
 
 /// NIRUWM's font size (`font_size` in its configuration).

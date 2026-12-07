@@ -81,10 +81,12 @@ The service runs under a small supervisor that starts it again if it is
 killed or crashes; Quit and a logout end it. What stopped it, and who sent
 the signal, is written to `~/.local/state/niruprodrive/service.log`.
 
-Keys in the window: `1` `2` `3` (or `Tab`) for Drive, Transfers and Backup;
-`Enter` opens, `Backspace` goes up, `F5` refreshes; on the Backup tab `B`
-backs up now, `P` pauses, `S` changes the schedule, `O` the battery rule and
-`E` opens the settings file. `Esc` stops what runs or closes the window,
+Keys in the window: `?` or `F1` shows them all; `1` `2` `3` (or `Tab` and
+`Shift+Tab`) for Drive, Transfers and Backup; `Enter` opens, `Backspace`
+goes up, `F5` refreshes; on the Backup tab `B` backs up now, `P` pauses,
+`S` changes the schedule, `O` the battery rule and `E` opens the settings
+file. `Esc` closes the help or a question, then stops what runs or closes
+the window, `Ctrl+W` closes the window (NIRUPRODRIVE stays in the tray),
 `Ctrl+Q` quits.
 
 ## Settings

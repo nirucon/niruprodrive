@@ -1,3 +1,24 @@
+# Unreleased (p5-kit2): 0.4.0
+
+The suite's key standard and look from NIRUKIT 0.6.0 (`nirukit::keys`,
+`nirukit::look`); needs NIRUKIT 0.6.0.
+
+- `?` and `F1` open the suite's help overlay with every key, drawn from the
+  same key table the keys are read from. In the folder field `?` types and
+  `F1` shows the keys. `Esc`, `?`, `F1`, `q` or a click outside closes the
+  overlay; the footer says `? keys`.
+- `Shift+Tab` goes to the tab before (it did nothing). `Ctrl+Q` quits and
+  `Ctrl+W` closes the window from the folder field and from a question too.
+- All earlier keys keep working, as before with or without Shift (`Shift+C`
+  is still the link for 7 days). Alt with a letter no longer acts as the
+  letter (it never was a key of its own).
+- HiDPI: on top of the size it takes from NIRUWM's font size, the window
+  follows the suite's scale (`NIRU_UI_SCALE`, `ui_scale` in
+  `~/.config/niruwm/appearance.toml`, else `Xft.dpi`), read at start; at
+  scale 1 nothing changes.
+- A settings file that cannot be written reads "Could not save the
+  settings: REASON".
+
 # niruprodrive 0.3.0
 
 - Built on the X layer of NIRUKIT: the tray icon (XEmbed), the pop-up menu

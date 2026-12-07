@@ -9,8 +9,10 @@ use crate::logo;
 use crate::theme::{self, blend, Palette};
 use crate::worker::{self, human, plural, Ev, Job, Shared};
 use crate::x::X;
+use keymap::K;
 use nirukit::canvas::{Canvas, Rect};
 use nirukit::clip::{self, Offer};
+use nirukit::keys::{Help, Keymap};
 use nirukit::text::{Size, Text};
 use nirukit::tray::TrayEv;
 use nirukit::xdnd::{DropEv, Target};
@@ -26,6 +28,7 @@ use std::time::{Duration, Instant};
 use x11rb::protocol::xproto::{AtomEnum, KeyButMask};
 use x11rb::protocol::Event;
 
+mod keymap;
 mod ui;
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -184,7 +187,12 @@ pub struct App {
     text: Text,
     p: Palette,
     theme: String,
+    /// The NIRUKIT theme (the help overlay draws with it).
+    kit_theme: nirukit::theme::Theme,
     m: M,
+    /// The keys, and the help overlay drawn from them (`?`, `F1`).
+    keymap: Keymap<K>,
+    help: Help,
     icons: Icons,
     cfg: Config,
     shared: Arc<Shared>,
@@ -243,9 +251,11 @@ impl App {
         let base = theme::config_home();
         let t = nirukit::theme::load_from(&base, x.root_theme().as_deref());
         let p = Palette::from_kit(&t.palette);
-        let theme_name = t.name;
+        let theme_name = t.name.clone();
         let text = Text::new(t.font_path.as_deref())?;
-        let s = scale_of(&base);
+        // HiDPI: the suite's scale (1 on a normal screen) on top of the
+        // scale NIRUPRODRIVE takes from NIRUWM's font size.
+        let s = scale_of(&base) * nirukit::look::detect_scale(&x.c, x.screen_no());
         let font = text.size(13.0 * s);
         let small = text.size(11.0 * s);
         let m = M {
@@ -297,7 +307,10 @@ impl App {
             text,
             p,
             theme: theme_name,
+            kit_theme: t,
             m,
+            keymap: keymap::table(),
+            help: Help::default(),
             icons,
             cfg,
             shared,
@@ -577,7 +590,9 @@ impl App {
     }
 
     fn reload_theme(&mut self) {
-        let (p, name) = theme::load(&theme::config_home(), self.x.root_theme().as_deref());
+        let t = nirukit::theme::load_from(&theme::config_home(), self.x.root_theme().as_deref());
+        let (p, name) = theme::split(&t);
+        self.kit_theme = t;
         if p != self.p || name != self.theme {
             self.p = p;
             self.theme = name;
@@ -993,7 +1008,10 @@ impl App {
 
     fn save_config(&mut self) {
         if let Err(e) = self.cfg.save() {
-            self.flash(format!("cannot save the settings: {e}"), true);
+            self.flash(
+                nirukit::look::could_not("save the settings", &e.to_string()),
+                true,
+            );
         }
         let _ = self.jobs.send(Job::Settings(self.cfg.clone()));
         self.dirty = true;

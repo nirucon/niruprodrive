@@ -158,6 +158,22 @@ xdotool key 2; sleep 0.3
 shot transfers
 xdotool key 3; sleep 0.3
 shot backup
+# The help overlay from the key table: F1 and ? open it over the window,
+# Esc closes it and not the window.
+grab() { ffmpeg -loglevel error -f x11grab -video_size 1280x800 -i "$D" -frames:v 1 -f rawvideo - | md5sum; }
+if command -v ffmpeg >/dev/null; then
+  plain=$(grab)
+  xdotool key F1; sleep 0.3
+  [ "$(grab)" != "$plain" ] || fail "F1 did not show the help"
+  shot help
+  xdotool key Escape; sleep 0.3
+  [ "$(grab)" = "$plain" ] || fail "Esc did not close the help"
+  xdotool key question; sleep 0.3
+  [ "$(grab)" != "$plain" ] || fail "? did not show the help"
+  xdotool key Escape; sleep 0.3
+  xwininfo -id "$W" | grep -q IsViewable || fail "Esc in the help closed the window"
+  echo "help ok"
+fi
 xdotool key 1; sleep 0.2
 grep -q "filesystem list /my-files/NIRUX" "$FAKE_DRIVE/calls.log" || fail "the Drive tab did not list"
 

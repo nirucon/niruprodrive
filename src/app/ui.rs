@@ -1,6 +1,7 @@
 //! Drawing and input: the window's three tabs, the sign-in screen, the
 //! tray icon and the pop-up menus, all in the colours of the NIRU theme.
 use super::*;
+use nirukit::shell::{keysym_char, Frame, KeyEv, Mouse};
 
 const ESC: u32 = 0xff1b;
 const ENTER: u32 = 0xff0d;
@@ -8,12 +9,6 @@ const KP_ENTER: u32 = 0xff8d;
 const BACKSPACE: u32 = 0xff08;
 const UP: u32 = 0xff52;
 const DOWN: u32 = 0xff54;
-const PGUP: u32 = 0xff55;
-const PGDN: u32 = 0xff56;
-const HOME: u32 = 0xff50;
-const END: u32 = 0xff57;
-const DELETE: u32 = 0xffff;
-const F5: u32 = 0xffc2;
 const TAB: u32 = 0xff09;
 
 struct Layout {
@@ -75,6 +70,21 @@ impl App {
         }
         if self.confirm.is_some() {
             self.draw_confirm(l.body);
+        }
+        // The help overlay over everything.
+        if self.help.open {
+            self.cv.unclip();
+            let mut f = Frame {
+                cv: &mut self.cv,
+                text: &mut self.text,
+                theme: &self.kit_theme,
+            };
+            self.help.paint(
+                &mut f,
+                Rect::new(0, 0, w, h),
+                "NIRUPRODRIVE keys",
+                &self.keymap,
+            );
         }
     }
 
@@ -926,10 +936,10 @@ impl App {
             return;
         }
         let hints = match (self.tab, &self.signed) {
-            (Tab::Drive, Signed::In) => "Enter open · Backspace up · D download · C copy link · Shift+C link for 7 days · X remove link · F5 refresh · drop files to send them here",
-            (Tab::Transfers, _) => "Esc stops what runs · C copies a link · Delete clears the finished",
-            (Tab::Backup, _) => "A add · Delete stop · B back up now · P pause · S schedule · O battery · E settings file",
-            _ => "1 2 3 tabs · Ctrl+Q quit · Esc closes the window",
+            (Tab::Drive, Signed::In) => "Enter open · Backspace up · D download · C copy link · Shift+C link for 7 days · X remove link · F5 refresh · drop files to send them here · ? keys",
+            (Tab::Transfers, _) => "Esc stops what runs · C copies a link · Delete clears the finished · ? keys",
+            (Tab::Backup, _) => "A add · Delete stop · B back up now · P pause · S schedule · O battery · E settings file · ? keys",
+            _ => "1 2 3 tabs · ? keys · Ctrl+Q quit · Esc closes the window",
         };
         let hints = self.text.ellipsize(hints, small, r.w - 2 * pad);
         self.text
@@ -1269,6 +1279,9 @@ impl App {
 
     pub(super) fn click(&mut self, b: u8, x: i32, y: i32, rx: i32, ry: i32) {
         self.dirty = true;
+        if self.help.mouse(Mouse::Press { x, y, button: b }) {
+            return;
+        }
         let hit = self
             .hits
             .iter()
@@ -1351,11 +1364,34 @@ impl App {
         self.dirty = true;
         let sym = self.x.keysym(code, state);
         let ctrl = state.contains(KeyButMask::CONTROL);
-        let shift = state.contains(KeyButMask::SHIFT);
+        let k = KeyEv {
+            sym,
+            ctrl,
+            shift: state.contains(KeyButMask::SHIFT),
+            alt: state.contains(KeyButMask::MOD1),
+            logo: state.contains(KeyButMask::MOD4),
+            base: self.x.keysym(code, KeyButMask::from(0u16)),
+            ch: keysym_char(sym),
+        };
+        // The help overlay holds every key while it is open.
+        if self.help.key(&k) {
+            return;
+        }
+        let act = self.keymap.lookup(&k);
+        // `?` types in the folder field; F1 always shows the keys.
+        if act == Some(K::Help) && (k.ch != Some('?') || self.add_edit.is_none()) {
+            self.help.show();
+            return;
+        }
+        match act {
+            Some(K::Quit) => return self.act(Act::Quit),
+            Some(K::Hide) => return self.x.hide(),
+            _ => {}
+        }
         if self.confirm.is_some() {
-            match sym {
-                0x79 | 0x59 | ENTER | KP_ENTER => self.act(Act::Yes),
-                0x6e | 0x4e | ESC => self.act(Act::No),
+            match act {
+                Some(K::Yes | K::Enter) => self.act(Act::Yes),
+                Some(K::No | K::Close) => self.act(Act::No),
                 _ => {}
             }
             return;
@@ -1396,21 +1432,21 @@ impl App {
             }
             return;
         }
-        if ctrl {
-            match sym {
-                0x71 | 0x51 => self.act(Act::Quit),
-                0x77 | 0x57 => self.x.hide(),
-                0x6f | 0x4f => self.act(Act::SignOut),
-                _ => {}
-            }
+        let Some(act) = act else {
             return;
-        }
-        match sym {
-            0x31 => return self.act(Act::Tab(Tab::Drive)),
-            0x32 => return self.act(Act::Tab(Tab::Transfers)),
-            0x33 => return self.act(Act::Tab(Tab::Backup)),
-            TAB => {
-                let t = match (self.tab, shift) {
+        };
+        match act {
+            K::SignOut => return self.act(Act::SignOut),
+            K::Tab => {
+                let t = match k.ch {
+                    Some('2') => Tab::Transfers,
+                    Some('3') => Tab::Backup,
+                    _ => Tab::Drive,
+                };
+                return self.act(Act::Tab(t));
+            }
+            K::NextTab | K::PrevTab => {
+                let t = match (self.tab, act == K::PrevTab) {
                     (Tab::Drive, false) | (Tab::Backup, true) => Tab::Transfers,
                     (Tab::Transfers, false) | (Tab::Drive, true) => Tab::Backup,
                     _ => Tab::Drive,
@@ -1421,12 +1457,12 @@ impl App {
         }
         let signed_in = self.signed == Signed::In;
         if !signed_in && self.tab != Tab::Backup {
-            match sym {
-                ENTER | KP_ENTER if !self.logging_in => self.act(Act::SignIn),
-                0x63 if self.logging_in => self.act(Act::CopyLoginUrl),
-                0x6f if self.logging_in => self.act(Act::OpenLoginUrl),
-                0x72 => self.act(Act::Retry),
-                ESC => self.x.hide(),
+            match act {
+                K::Enter if !self.logging_in => self.act(Act::SignIn),
+                K::Copy if self.logging_in => self.act(Act::CopyLoginUrl),
+                K::O if self.logging_in => self.act(Act::OpenLoginUrl),
+                K::Retry => self.act(Act::Retry),
+                K::Close => self.x.hide(),
                 _ => {}
             }
             return;
@@ -1435,35 +1471,35 @@ impl App {
             Tab::Drive => {
                 let n = self.nodes.len();
                 let page = (self.layout().body.h / self.m.row_h - 2).max(1) as usize;
-                match sym {
-                    UP => self.sel = self.sel.saturating_sub(1),
-                    DOWN if n > 0 => self.sel = (self.sel + 1).min(n - 1),
-                    PGUP => self.sel = self.sel.saturating_sub(page),
-                    PGDN if n > 0 => self.sel = (self.sel + page).min(n - 1),
-                    HOME => self.sel = 0,
-                    END => self.sel = n.saturating_sub(1),
-                    ENTER | KP_ENTER => self.open(self.sel),
-                    BACKSPACE => self.up(),
-                    F5 => self.act(Act::Refresh),
-                    0x64 | 0x44 => self.act(Act::Download),
-                    0x63 => self.act(Act::Link(None)),
-                    0x43 => self.act(Act::Link(Some(7))),
-                    0x78 | 0x58 => self.act(Act::Unlink),
-                    ESC => self.x.hide(),
+                match act {
+                    K::Up => self.sel = self.sel.saturating_sub(1),
+                    K::Down if n > 0 => self.sel = (self.sel + 1).min(n - 1),
+                    K::PageUp => self.sel = self.sel.saturating_sub(page),
+                    K::PageDown if n > 0 => self.sel = (self.sel + page).min(n - 1),
+                    K::Home => self.sel = 0,
+                    K::End => self.sel = n.saturating_sub(1),
+                    K::Enter => self.open(self.sel),
+                    K::Parent => self.up(),
+                    K::Refresh => self.act(Act::Refresh),
+                    K::Download => self.act(Act::Download),
+                    K::Copy => self.act(Act::Link(None)),
+                    K::LinkWeek => self.act(Act::Link(Some(7))),
+                    K::Unlink => self.act(Act::Unlink),
+                    K::Close => self.x.hide(),
                     _ => {}
                 }
             }
             Tab::Transfers => {
                 let n = self.transfers.len();
-                match sym {
-                    UP => self.tsel = self.tsel.saturating_sub(1),
-                    DOWN if n > 0 => self.tsel = (self.tsel + 1).min(n - 1),
-                    ESC if self.transfers.iter().any(|t| t.state == TState::Running) => {
+                match act {
+                    K::Up => self.tsel = self.tsel.saturating_sub(1),
+                    K::Down if n > 0 => self.tsel = (self.tsel + 1).min(n - 1),
+                    K::Close if self.transfers.iter().any(|t| t.state == TState::Running) => {
                         self.act(Act::Cancel)
                     }
-                    ESC => self.x.hide(),
-                    DELETE => self.act(Act::ClearDone),
-                    0x63 => {
+                    K::Close => self.x.hide(),
+                    K::Delete => self.act(Act::ClearDone),
+                    K::Copy => {
                         if let Some(id) = self.transfers.get(self.tsel).map(|t| t.id) {
                             self.act(Act::CopyUrl(id));
                         }
@@ -1473,20 +1509,20 @@ impl App {
             }
             Tab::Backup => {
                 let n = self.cfg.folders.len();
-                match sym {
-                    UP => self.bsel = self.bsel.saturating_sub(1),
-                    DOWN if n > 0 => self.bsel = (self.bsel + 1).min(n - 1),
-                    0x61 | 0x41 => self.act(Act::AddFolder),
-                    DELETE => self.act(Act::RemoveFolder),
-                    0x62 | 0x42 => self.act(Act::BackupNow),
-                    0x70 | 0x50 => self.act(Act::Pause),
-                    0x73 | 0x53 => self.act(Act::CycleEvery),
-                    0x6f | 0x4f => self.act(Act::ToggleBattery),
-                    0x65 | 0x45 => self.act(Act::EditConfig),
-                    F5 => self.reload_config(),
-                    ENTER | KP_ENTER if !signed_in => self.act(Act::SignIn),
-                    ESC if self.backup_id.is_some() => self.act(Act::Cancel),
-                    ESC => self.x.hide(),
+                match act {
+                    K::Up => self.bsel = self.bsel.saturating_sub(1),
+                    K::Down if n > 0 => self.bsel = (self.bsel + 1).min(n - 1),
+                    K::Add => self.act(Act::AddFolder),
+                    K::Delete => self.act(Act::RemoveFolder),
+                    K::BackupNow => self.act(Act::BackupNow),
+                    K::Pause => self.act(Act::Pause),
+                    K::Schedule => self.act(Act::CycleEvery),
+                    K::O => self.act(Act::ToggleBattery),
+                    K::EditConfig => self.act(Act::EditConfig),
+                    K::Refresh => self.reload_config(),
+                    K::Enter if !signed_in => self.act(Act::SignIn),
+                    K::Close if self.backup_id.is_some() => self.act(Act::Cancel),
+                    K::Close => self.x.hide(),
                     _ => {}
                 }
             }
