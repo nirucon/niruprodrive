@@ -242,13 +242,18 @@ fn docks_in_a_tray_and_opens_its_menu() {
         (0..24).any(|i| pixel(c, tray.win, 4 + i, 3 + 12) != ground)
     });
     // Its tooltip is the status.
+    // The status arrives after the icon docks, so wait for it.
     let name = atom(c, "_NET_WM_NAME");
-    let tip = c
-        .get_property(false, icon, name, AtomEnum::ANY, 0, 64)
-        .unwrap()
-        .reply()
-        .unwrap()
-        .value;
+    let mut tip = Vec::new();
+    wait("the status tooltip", 5, || {
+        tip = c
+            .get_property(false, icon, name, AtomEnum::ANY, 0, 64)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .value;
+        tip.starts_with(b"niruprodrive: ")
+    });
     assert!(
         tip.starts_with(b"niruprodrive: "),
         "tooltip {:?}",
