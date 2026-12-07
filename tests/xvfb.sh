@@ -41,7 +41,7 @@ every = "manual"
 computer = "testhost"
 EOF
 
-D=:$((50 + $$ % 20))
+D=:${XVFB_DISPLAY:-$((50 + $$ % 20))}
 Xvfb "$D" -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &
 PIDS="$PIDS $!"
 export DISPLAY=$D
@@ -123,6 +123,11 @@ wait_for 3 sh -c "grep -qs \"Sent to Proton Drive\" \"$SB/notified\"" || fail "n
 "$BIN" link "$HOME/Pictures/photo.jpg" 7 || fail "link"
 wait_for 10 sh -c "xclip -o -selection clipboard 2>/dev/null | grep -q drive.proton.me/urls/FAKE" \
   || fail "no link on the clipboard: $(cat "$SB/notified")"
+# Also the primary selection, and the old TEXT target (as STRING).
+xclip -o -selection primary 2>/dev/null | grep -q drive.proton.me/urls/FAKE || fail "no link in the primary selection"
+t=$(xclip -o -selection clipboard -t TARGETS 2>/dev/null | tr '\n' ' ')
+[ "$t" = "TARGETS UTF8_STRING STRING TEXT " ] || fail "clipboard targets: $t"
+xclip -o -selection clipboard -t TEXT 2>/dev/null | grep -q drive.proton.me/urls/FAKE || fail "no link as TEXT"
 grep -q '"expires": "20' "$FAKE_DRIVE/links.json" || fail "the link has no end date"
 grep -q "Pictures/photo.jpg" "$FAKE_DRIVE/links.json" || fail "the backed-up copy was not linked"
 echo "upload and link ok"

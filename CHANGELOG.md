@@ -1,3 +1,27 @@
+# niruprodrive 0.3.0
+
+- Built on the X layer of NIRUKIT: the tray icon (XEmbed), the pop-up menu
+  with its pointer and keyboard grab, the clipboard for links and files
+  dropped on the window now use the shared toolkit's code, and this
+  program's own copy of it is gone (about 490 lines fewer). Kept here, as
+  before: showing and withdrawing the window on the workspace being looked
+  at, and the keys (Shift only).
+- Same look and behaviour: the 27 golden images are identical pixel for
+  pixel; the clipboard still offers `TARGETS`, `UTF8_STRING`, `STRING` and
+  `TEXT` on CLIPBOARD and PRIMARY; drops answer as before.
+- Faster start: the atoms are asked for in two round trips instead of 28
+  one by one, and the tray's size is kept from its events instead of asked
+  for at every paint. First frame (median of 2 x 10 starts under strace in
+  Xvfb) about 3.2 ms instead of 3.8 ms; resident memory the same (about
+  5.4 MB); the binary is 1,487,672 bytes (was 1,436,152, +3.6 %).
+- A link larger than one X request now goes with INCR instead of being
+  lost (never seen in practice: links are short).
+- New test `tests/tray.sh`: the icon docks into a fake system tray, is
+  painted, a left click shows and withdraws the window, a right click opens
+  the menu (holding the pointer) and a click outside closes it, and a tray
+  that starts later gets the icon again. `tests/xvfb.sh` also checks the
+  primary selection and the clipboard's targets, and takes `XVFB_DISPLAY`.
+
 # niruprodrive 0.2.0
 
 - Built on NIRUKIT (the shared toolkit of the NIRUX GUI apps) for the

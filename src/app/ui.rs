@@ -1085,40 +1085,34 @@ impl App {
 
     pub(super) fn draw_tray(&mut self) {
         self.tray_dirty = false;
-        if !self.x.docked {
+        let tray = self.x.tray;
+        if !tray.docked {
             return;
         }
         let sign = self.sign();
-        let (w, h) = self.x.tray_size();
+        let (w, h) = tray.size(&self.x);
         if self.tray_sign == Some(sign) && self.cv_tray_size == (w, h) {
             return;
         }
         self.tray_sign = Some(sign);
         self.cv_tray_size = (w, h);
-        let mut cv = Canvas::new(w, h);
         let p = self.p;
-        cv.fill(Rect::new(0, 0, w, h), p.background);
-        let side = w.min(h);
-        let u = (side / 16).max(1);
-        let size = if side >= 16 { 16 * u } else { side };
-        icons::draw_cloud(
-            &mut cv,
-            Rect::new((w - size) / 2, (h - size) / 2, size, size),
-            sign,
-            &p,
-            p.background,
-        );
-        self.x.present(self.x.tray, &cv);
+        tray.paint(&mut self.x, |cv| {
+            cv.fill(Rect::new(0, 0, w, h), p.background);
+            let side = w.min(h);
+            let u = (side / 16).max(1);
+            let size = if side >= 16 { 16 * u } else { side };
+            icons::draw_cloud(
+                cv,
+                Rect::new((w - size) / 2, (h - size) / 2, size, size),
+                sign,
+                &p,
+                p.background,
+            );
+        });
         // The bar shows the window name as the icon's tooltip, if it can.
         let tip = format!("niruprodrive: {}", self.status_line());
-        use x11rb::wrapper::ConnectionExt as _;
-        let _ = self.x.c.change_property8(
-            x11rb::protocol::xproto::PropMode::REPLACE,
-            self.x.tray,
-            self.x.atoms.net_wm_name,
-            self.x.atoms.utf8,
-            tip.as_bytes(),
-        );
+        tray.set_tooltip(&self.x, &tip);
     }
 
     // ------------------------------------------------------------ menus
@@ -1172,7 +1166,8 @@ impl App {
                 .draw(&mut cv, 2 * pad, r.y + pad / 2, s, small, p.foreground);
             self.menu_hits.push((r, i));
         }
-        self.x.present(self.x.menu, &cv);
+        let menu = self.x.menu;
+        self.x.put_canvas(menu, &cv);
     }
 
     pub(super) fn close_menu(&mut self) {
@@ -1306,7 +1301,7 @@ impl App {
             (3, Some(Hit::Row(i))) => {
                 self.sel = i;
                 self.draw();
-                self.x.present(self.x.win, &self.cv);
+                self.x.put_canvas(self.x.win, &self.cv);
                 self.row_menu(rx, ry);
             }
             (1, Some(Hit::BRow(i))) => self.bsel = i,

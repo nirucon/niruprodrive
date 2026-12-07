@@ -8,9 +8,12 @@ use crate::icons::{self, Icons, Sign};
 use crate::logo;
 use crate::theme::{self, blend, Palette};
 use crate::worker::{self, human, plural, Ev, Job, Shared};
-use crate::x::{self, X};
+use crate::x::X;
 use nirukit::canvas::{Canvas, Rect};
+use nirukit::clip::{self, Offer};
 use nirukit::text::{Size, Text};
+use nirukit::tray::TrayEv;
+use nirukit::xdnd::{DropEv, Target};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -20,7 +23,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask};
+use x11rb::protocol::xproto::{AtomEnum, KeyButMask};
 use x11rb::protocol::Event;
 
 mod ui;
@@ -221,8 +224,10 @@ pub struct App {
     cv_tray_size: (i32, i32),
     quit: bool,
     last_click: Option<(Instant, usize)>,
-    drop_from: Option<(u32, bool)>,
+    drop_from: Option<bool>,
     drop_hover: bool,
+    /// The drag over the window (XDND).
+    drop: Target,
     message: Option<(String, Instant, bool)>,
 }
 
@@ -278,7 +283,7 @@ impl App {
         } else {
             Signed::NoCli
         };
-        x.set_icon(&icons::window_icons(&p));
+        let _ = x.set_icon(&icons::window_icons(&p));
         x.dock();
         if show {
             x.show();
@@ -334,6 +339,7 @@ impl App {
             last_click: None,
             drop_from: None,
             drop_hover: false,
+            drop: Target::new(),
             message: None,
         })
     }
@@ -371,7 +377,7 @@ impl App {
             }
             if self.dirty && self.x.mapped {
                 self.draw();
-                self.x.present(self.x.win, &self.cv);
+                self.x.put_canvas(self.x.win, &self.cv);
                 self.dirty = false;
             }
             if self.quit {
@@ -453,18 +459,48 @@ impl App {
     }
 
     fn event(&mut self, ev: Event) {
+        // The next piece of a large answer being sent (INCR).
+        if self.x.serve_incr(&ev) {
+            return;
+        }
+        // A drag over the window, and the dropped files arriving.
+        if let Some(d) = self.drop.handle(&mut self.x, &ev) {
+            self.xdnd(d);
+            return;
+        }
+        let mut tray = self.x.tray;
+        let t = tray.handle(&mut self.x, &ev);
+        self.x.tray = tray;
+        match t {
+            // The bar shows the icon (or uncovers it, or sizes it): paint
+            // it again, even when its state did not change. A first paint
+            // before the tray mapped it is lost, and the window's black
+            // ground showed.
+            Some(TrayEv::Paint) => {
+                self.tray_sign = None;
+                self.tray_dirty = true;
+                return;
+            }
+            // A tray started (the bar came back) and was asked to dock it.
+            Some(TrayEv::Docked) => {
+                self.tray_dirty = true;
+                return;
+            }
+            // Back on the root window, unmapped: the tray went away.
+            Some(TrayEv::Undocked | TrayEv::Hover(_)) => return,
+            Some(TrayEv::Click { button, x, y }) => {
+                match button {
+                    1 => self.toggle_window(),
+                    3 => self.tray_menu(x, y),
+                    _ => {}
+                }
+                return;
+            }
+            None => {}
+        }
+        // Keep the menu window's map state and size up to date.
+        self.x.sub_event(&ev);
         match ev {
-            // The bar shows the icon (or uncovers it): paint it again, even
-            // when its state did not change. A first paint before the tray
-            // mapped it is lost, and the window's black ground showed.
-            Event::Expose(e) if e.window == self.x.tray => {
-                self.tray_sign = None;
-                self.tray_dirty = true;
-            }
-            Event::MapNotify(e) if e.window == self.x.tray => {
-                self.tray_sign = None;
-                self.tray_dirty = true;
-            }
             Event::Expose(e) if e.window == self.x.menu => self.draw_menu(),
             Event::Expose(e) if e.count == 0 => self.dirty = true,
             Event::ConfigureNotify(e) if e.window == self.x.win => {
@@ -473,30 +509,11 @@ impl App {
                     self.dirty = true;
                 }
             }
-            Event::ConfigureNotify(e) if e.window == self.x.tray => {
-                self.tray_sign = None;
-                self.tray_dirty = true;
-            }
-            Event::ReparentNotify(e) if e.window == self.x.tray => {
-                // Back on the root window: the tray went away.
-                if e.parent == self.x.root {
-                    self.x.docked = false;
-                    let _ = self.x.c.unmap_window(self.x.tray);
-                }
-            }
             Event::ClientMessage(e) => {
                 let a = &self.x.atoms;
                 let d = e.data.as_data32();
-                if e.type_ == a.manager && d[1] == a.tray {
-                    // A tray started (the bar came back): dock again.
-                    self.x.dock();
-                    self.tray_dirty = true;
-                } else if e.type_ == a.wm_protocols && d[0] == a.wm_delete {
+                if e.type_ == a.wm_protocols && d[0] == a.wm_delete {
                     self.x.hide();
-                } else if [a.xdnd_enter, a.xdnd_position, a.xdnd_leave, a.xdnd_drop]
-                    .contains(&e.type_)
-                {
-                    self.xdnd(e.type_, d);
                 }
             }
             Event::PropertyNotify(e) => {
@@ -505,18 +522,11 @@ impl App {
                 }
             }
             Event::SelectionRequest(e) => {
-                let clip = self.clip.clone();
-                self.x.answer(&e, &clip);
-            }
-            Event::SelectionNotify(e) if e.selection == self.x.atoms.xdnd_selection => {
-                self.dropped(e.property)
-            }
-            Event::ButtonPress(e) if e.event == self.x.tray => {
-                let (rx, ry) = (e.root_x as i32, e.root_y as i32);
-                match e.detail {
-                    1 => self.toggle_window(),
-                    3 => self.tray_menu(rx, ry),
-                    _ => {}
+                // Links copied: the offer made in copy(). Before any copy,
+                // an empty text, as always.
+                if !self.x.serve(&e) {
+                    let offer = Offer::text_with_text(&self.x.ext, &self.clip);
+                    let _ = self.x.answer_offer(&e, &offer);
                 }
             }
             Event::ButtonPress(e) if self.menu.is_some() => {
@@ -572,7 +582,7 @@ impl App {
             self.p = p;
             self.theme = name;
             self.icons = Icons::new(&p);
-            self.x.set_icon(&icons::window_icons(&p));
+            let _ = self.x.set_icon(&icons::window_icons(&p));
             self.dirty = true;
             self.tray_dirty = true;
         }
@@ -783,7 +793,12 @@ impl App {
 
     fn copy(&mut self, s: String) {
         self.clip = s;
-        self.x.own_clipboard();
+        // The clipboard and the primary selection, with TARGETS, UTF8_STRING,
+        // STRING and TEXT (as STRING).
+        for sel in [self.x.atoms.clipboard, AtomEnum::PRIMARY.into()] {
+            let offer = Offer::text_with_text(&self.x.ext, &self.clip);
+            let _ = self.x.own_selection(sel, offer);
+        }
     }
 
     // ------------------------------------------------------------ schedule
@@ -1092,68 +1107,48 @@ impl App {
 
     // ------------------------------------------------------------ XDND
 
-    fn xdnd(&mut self, t: u32, d: [u32; 5]) {
-        let a = (
-            self.x.atoms.xdnd_enter,
-            self.x.atoms.xdnd_position,
-            self.x.atoms.xdnd_leave,
-            self.x.atoms.xdnd_drop,
-            self.x.atoms.xdnd_status,
-            self.x.atoms.xdnd_finished,
-            self.x.atoms.xdnd_copy,
-        );
-        let win = self.x.win;
-        if t == a.0 {
-            let types = self.x.offered_types(d[0], &d[2..5], d[1] & 1 == 1);
-            self.drop_from = Some((d[0], types.contains(&self.x.atoms.uri_list)));
-        } else if t == a.1 {
-            let Some((src, files)) = self.drop_from else {
-                return;
-            };
-            let ok = files
-                && (self.tab == Tab::Backup
-                    || (self.tab == Tab::Drive && self.signed == Signed::In));
-            if ok != self.drop_hover {
-                self.drop_hover = ok;
+    fn xdnd(&mut self, d: DropEv) {
+        let copy = self.x.ext.xdnd_copy;
+        match d {
+            DropEv::Enter { .. } => {
+                self.drop_from = Some(self.drop.offers(self.x.ext.uri_list));
+            }
+            DropEv::Position { .. } => {
+                let Some(files) = self.drop_from else {
+                    return;
+                };
+                let ok = files
+                    && (self.tab == Tab::Backup
+                        || (self.tab == Tab::Drive && self.signed == Signed::In));
+                if ok != self.drop_hover {
+                    self.drop_hover = ok;
+                    self.dirty = true;
+                }
+                self.drop
+                    .status(&mut self.x, ok, false, if ok { copy } else { 0 });
+            }
+            DropEv::Leave => {
+                self.drop_from = None;
+                self.drop_hover = false;
                 self.dirty = true;
             }
-            self.x.send_client(
-                src,
-                a.4,
-                [win, u32::from(ok), 0, 0, if ok { a.6 } else { 0 }],
-            );
-        } else if t == a.2 {
-            self.drop_from = None;
-            self.drop_hover = false;
-            self.dirty = true;
-        } else if t == a.3 {
-            if self.drop_hover {
-                self.x.request_drop(d[2]);
-            } else if let Some((src, _)) = self.drop_from.take() {
-                self.x.send_client(src, a.5, [win, 0, 0, 0, 0]);
+            DropEv::Drop { time } => {
+                if self.drop_hover {
+                    let uri_list = self.x.ext.uri_list;
+                    self.drop.fetch(&mut self.x, uri_list, time);
+                } else if self.drop_from.take().is_some() {
+                    self.drop.finish(&mut self.x, false, 0);
+                }
             }
-        }
-    }
-
-    fn dropped(&mut self, property: u32) {
-        let from = self.drop_from.take();
-        self.drop_hover = false;
-        self.dirty = true;
-        let data = if property != x11rb::NONE {
-            self.x.take_drop()
-        } else {
-            Vec::new()
-        };
-        let paths = x::parse_uris(&data);
-        let ok = !paths.is_empty();
-        self.take_files(paths);
-        if let Some((src, _)) = from {
-            let action = if ok { self.x.atoms.xdnd_copy } else { 0 };
-            self.x.send_client(
-                src,
-                self.x.atoms.xdnd_finished,
-                [self.x.win, u32::from(ok), action, 0, 0],
-            );
+            DropEv::Data { data, .. } => {
+                self.drop_from = None;
+                self.drop_hover = false;
+                self.dirty = true;
+                let paths = clip::parse_uri_list(&data.unwrap_or_default()).0;
+                let ok = !paths.is_empty();
+                self.take_files(paths);
+                self.drop.finish(&mut self.x, ok, copy);
+            }
         }
     }
 
